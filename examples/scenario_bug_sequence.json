@@ -1,0 +1,50 @@
+{
+  "name": "nvme-zns-shared-zone-generation-fencing",
+  "description": "Multi-tenant shared zone: stale-generation append/reset/completion events are fenced; a strict reset blocks on in-flight I/O; a fenced reset invalidates old I/O; ownership transfers to a new tenant; hot reset reconciles a diverged host record.",
+  "block_bytes": 4,
+  "watermark": 2,
+  "limits": {
+    "max_zones": 16,
+    "max_namespaces": 8,
+    "max_tenants": 8,
+    "max_inflight": 64,
+    "max_gc_queue": 32
+  },
+  "namespaces": [
+    {"nsid": 1, "tenant": "tenant-a", "name": "ns-a"},
+    {"nsid": 2, "tenant": "tenant-b", "name": "ns-b"}
+  ],
+  "zones": [
+    {"id": "z0", "capacity": 16, "nsid": 1, "tenant": "tenant-a", "generation": 1},
+    {"id": "z1", "capacity": 16, "nsid": 2, "tenant": "tenant-b", "generation": 1},
+    {"id": "z2", "capacity": 4, "nsid": 2, "tenant": "tenant-b", "generation": 1}
+  ],
+  "events": [
+    {"op": "append", "zone": "z0", "length": 4, "nsid": 1, "tenant": "tenant-a", "io_id": "a1", "lba": 100, "complete": false, "note": "old generation append accepted and reserving [0,4)"},
+    {"op": "append", "zone": "z0", "length": 4, "nsid": 1, "tenant": "tenant-a", "io_id": "a2", "lba": 101, "complete": false, "note": "second old-generation append reserving [4,8)"},
+    {"op": "reset", "zone": "z0", "generation": 1, "nsid": 1, "tenant": "tenant-a", "policy": "strict", "expect_error": "RESET_IO_IN_FLIGHT", "note": "safe default: reset cannot commit while I/O is outstanding"},
+    {"op": "reset", "zone": "z0", "generation": 1, "nsid": 1, "tenant": "tenant-a", "policy": "fence", "note": "fenced reset: a1/a2 become FENCED, generation advances to 2"},
+    {"op": "reset", "zone": "z0", "generation": 1, "nsid": 1, "tenant": "tenant-a", "expect_error": "STALE_GENERATION", "note": "old reset event after epoch change must not touch new state"},
+    {"op": "claim", "zone": "z0", "nsid": 3, "tenant": "tenant-c", "note": "zone transfers to a new owner; generation advances to 3"},
+    {"op": "complete", "io_id": "a1", "note": "late completion from reset epoch is a stale no-op"},
+    {"op": "complete", "io_id": "a2", "note": "second late completion is also fenced"},
+    {"op": "append", "zone": "z0", "length": 4, "nsid": 1, "tenant": "tenant-a", "generation": 1, "expect_error": "STALE_GENERATION", "note": "old generation append must not be written to new owner"},
+    {"op": "append", "zone": "z0", "length": 4, "nsid": 1, "tenant": "tenant-a", "generation": 2, "expect_error": "STALE_GENERATION", "note": "pre-transfer generation is stale against current generation 3"},
+    {"op": "append", "zone": "z0", "length": 4, "nsid": 1, "tenant": "tenant-a", "generation": 3, "expect_error": "OWNER_MISMATCH", "note": "correct generation but wrong tenant is still an explicit failure, never a cross-tenant write"},
+    {"op": "append", "zone": "z0", "length": 4, "nsid": 3, "tenant": "tenant-c", "io_id": "c1", "lba": 200, "note": "new owner append lands at offset 0 and advances WP exactly once"},
+    {"op": "complete", "io_id": "a1", "note": "duplicate late completion remains a no-op"},
+    {"op": "set_state", "zone": "z1", "state": "read_only", "note": "unaffected namespace zone enters read-only"},
+    {"op": "append", "zone": "z1", "length": 2, "nsid": 2, "tenant": "tenant-b", "generation": 1, "expect_error": "ZONE_READ_ONLY", "note": "write to illegal state fails explicitly"},
+    {"op": "set_state", "zone": "z1", "state": "empty", "note": "management restores writable state"},
+    {"op": "append", "zone": "z1", "length": 2, "nsid": 2, "tenant": "tenant-b", "lba": 300, "note": "unaffected namespace keeps writing normally"},
+    {"op": "append", "zone": "z2", "length": 4, "nsid": 2, "tenant": "tenant-b", "lba": 301, "note": "fill small zone to capacity"},
+    {"op": "append", "zone": "z2", "length": 1, "nsid": 2, "tenant": "tenant-b", "expect_error": "ZONE_FULL", "note": "append beyond capacity fails without partial write or WP move"},
+    {"op": "reset", "zone": "z2", "generation": 1, "nsid": 2, "tenant": "tenant-b", "note": "reset full zone opens a new epoch"},
+    {"op": "append", "zone": "z2", "length": 1, "nsid": 2, "tenant": "tenant-b", "lba": 302, "note": "write after reset succeeds at offset 0"},
+    {"op": "hot_reset", "note": "controller hot reset rebuilds zones from the durable journal"},
+    {"op": "reconcile", "host_zones": {
+      "z0": {"nsid": 1, "tenant": "tenant-a", "generation": 1, "write_pointer": 8, "capacity": 16}
+    }, "note": "host still records the old owner/generation and reserved WP=8; reconciliation adopts device truth and discards the non-durable mapping"},
+    {"op": "invariants"}
+  ]
+}

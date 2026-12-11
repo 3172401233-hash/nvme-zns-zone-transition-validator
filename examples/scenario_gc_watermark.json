@@ -1,0 +1,35 @@
+{
+  "name": "zns-gc-watermark-and-relocation",
+  "description": "GC relocates live extents to GC-owned destination zones, repoints host mappings, resets victims and keeps the available-zone count at or above the safe watermark.",
+  "block_bytes": 4,
+  "watermark": 3,
+  "limits": {
+    "max_zones": 32,
+    "max_namespaces": 8,
+    "max_tenants": 8,
+    "max_inflight": 128,
+    "max_gc_queue": 64
+  },
+  "namespaces": [
+    {"nsid": 1, "tenant": "tenant-a", "name": "ns-a"}
+  ],
+  "zones": [
+    {"id": "v0", "capacity": 8, "nsid": 1, "tenant": "tenant-a", "generation": 1},
+    {"id": "v1", "capacity": 8, "nsid": 1, "tenant": "tenant-a", "generation": 1},
+    {"id": "d0", "capacity": 8, "nsid": 0, "tenant": "__gc__", "generation": 1},
+    {"id": "d1", "capacity": 8, "nsid": 0, "tenant": "__gc__", "generation": 1},
+    {"id": "s0", "capacity": 8},
+    {"id": "s1", "capacity": 8}
+  ],
+  "events": [
+    {"op": "append", "zone": "v0", "length": 4, "nsid": 1, "tenant": "tenant-a", "lba": 0, "io_id": "v0e0"},
+    {"op": "append", "zone": "v0", "length": 4, "nsid": 1, "tenant": "tenant-a", "lba": 1, "io_id": "v0e1"},
+    {"op": "delete_lba", "nsid": 1, "lba": 0, "note": "first v0 extent becomes dead; second stays live"},
+    {"op": "append", "zone": "v1", "length": 4, "nsid": 1, "tenant": "tenant-a", "lba": 2, "io_id": "v1e0"},
+    {"op": "delete_lba", "nsid": 1, "lba": 2, "note": "v1 data is fully dead"},
+    {"op": "gc_enqueue", "zone": "v0", "reason": "example-compaction"},
+    {"op": "gc_enqueue", "zone": "v1", "reason": "example-compaction"},
+    {"op": "gc_run", "note": "relocate live v0 extent into d0, reset v0/v1; watermark must hold"},
+    {"op": "invariants"}
+  ]
+}

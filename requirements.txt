@@ -1,0 +1,3 @@
+# 本项目仅使用 Python 3.8.2 标准库（unittest / threading / json / dataclasses ...）。
+# 没有任何第三方依赖，无需 pip install；直接运行：
+#   python3 -m unittest discover -s tests -v
